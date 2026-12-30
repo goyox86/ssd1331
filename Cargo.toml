@@ -1,45 +1,24 @@
 [package]
 authors = ["James Waples <james@wapl.es>"]
 categories = ["embedded", "no-std"]
-description = "I2C/SPI driver for the SSD1331 OLED display controller"
+description = "SPI driver for the SSD1331 OLED display controller (embedded-hal 1.0 fork)"
 documentation = "https://docs.rs/ssd1331"
-exclude = [".travis.yml", ".gitignore"]
 keywords = ["no-std", "ssd1331", "oled", "embedded", "embedded-hal-driver"]
 license = "MIT OR Apache-2.0"
 name = "ssd1331"
 readme = "README.md"
-repository = "https://github.com/jamwaffles/ssd1331"
-version = "0.3.0"
-edition = "2018"
+repository = "https://github.com/goyox86/ssd1331"
+version = "0.4.0"
+edition = "2021"
 
-[package.metadata.docs.rs]
-targets = [ "thumbv7m-none-eabi" ]
-all-features = true
-
-[badges]
-circle-ci = { repository = "jamwaffles/ssd1331", branch = "master" }
+# Local fork of the crates.io `ssd1331` 0.3.0 driver, modernised to
+# embedded-hal 1.0 + embedded-graphics-core 0.4 so it interoperates with the
+# esp-hal ~1.0 / embedded-graphics 0.8 stack used by liquen-examples-esp-ssd1331.
 
 [dependencies]
-embedded-hal = "0.2.3"
-embedded-graphics-core = { version = "0.3.2", optional = true }
-
-[dev-dependencies]
-cortex-m = "0.7.3"
-cortex-m-rt = "0.6.11"
-panic-semihosting = "0.5.3"
-embedded-graphics = "0.7.1"
-tinybmp = "0.3.1"
-stm32f1xx-hal = { version = "0.7.0", features = [ "rt", "stm32f103" ] }
+embedded-hal = "1.0"
+embedded-graphics-core = { version = "0.4", optional = true }
 
 [features]
 default = ["graphics"]
 graphics = ["embedded-graphics-core"]
-
-[profile.dev]
-codegen-units = 1
-incremental = false
-
-[profile.release]
-codegen-units = 1
-debug = true
-lto = true

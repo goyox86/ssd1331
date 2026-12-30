@@ -1,10 +1,15 @@
 # SSD1331 driver
 
-[![Build Status](https://circleci.com/gh/jamwaffles/ssd1331/tree/master.svg?style=shield)](https://circleci.com/gh/jamwaffles/ssd1331/tree/master)
+> **Fork:** this is the `ssd1331` 0.3.0 driver ported to embedded-hal 1.0
+> and embedded-graphics-core 0.4 (`SpiBus`, `OutputPin`, `DelayNs`), so it
+> works with esp-hal 1.0 and embedded-graphics 0.8. It isn't on crates.io;
+> depend on it by git. The original STM32 examples, written against
+> embedded-hal 0.2, are removed.
+
 [![Crates.io](https://img.shields.io/crates/v/ssd1331.svg)](https://crates.io/crates/ssd1331)
 [![Docs.rs](https://docs.rs/ssd1331/badge.svg)](https://docs.rs/ssd1331)
 
-[![SSD1331 display showing Ferris](readme_banner.jpg?raw=true)](examples/image.rs)
+![SSD1331 display showing Ferris](readme_banner.jpg?raw=true)
 
 SPI (4 wire) driver for the SSD1331 OLED display.
 

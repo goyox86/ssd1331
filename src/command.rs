@@ -1,7 +1,8 @@
 // Shamefully taken from https://github.com/EdgewaterDevelopment/rust-ssd1331
 
 use crate::error::Error;
-use embedded_hal::digital::v2::OutputPin;
+use embedded_hal::digital::OutputPin;
+use embedded_hal::spi::SpiBus;
 
 /// SSD1331 Commands
 #[derive(Debug)]
@@ -51,14 +52,14 @@ pub enum Command {
 
 impl Command {
     /// Send command to SSD1331
-    pub fn send<SPI, DC, CommE, PinE>(
+    pub fn send<SPI, DC>(
         self,
         spi: &mut SPI,
         dc: &mut DC,
-    ) -> Result<(), Error<CommE, PinE>>
+    ) -> Result<(), Error<SPI::Error, DC::Error>>
     where
-        SPI: hal::blocking::spi::Write<u8, Error = CommE>,
-        DC: OutputPin<Error = PinE>,
+        SPI: SpiBus<u8>,
+        DC: OutputPin,
     {
         // Transform command into a fixed size array of 7 u8 and the real length for sending
         let (data, len) = match self {

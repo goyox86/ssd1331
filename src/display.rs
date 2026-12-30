@@ -1,4 +1,6 @@
-use hal::{blocking::delay::DelayMs, digital::v2::OutputPin};
+use embedded_hal::delay::DelayNs;
+use embedded_hal::digital::OutputPin;
+use embedded_hal::spi::SpiBus;
 
 use crate::{
     command::{AddressIncrementMode, ColorMode, Command, VcomhLevel},
@@ -12,77 +14,9 @@ const BUF_SIZE: usize = 96 * 64 * 2;
 
 /// SSD1331 display interface
 ///
-/// # Examples
-///
-/// ## Draw shapes and text with [`embedded-graphics`]
-///
-/// This requires the `graphics` feature to be enabled (on by default).
-///
-/// ```rust
-/// use embedded_graphics::{
-///     geometry::Point,
-///     image::{Image, ImageRawLE},
-///     mono_font::{
-///         ascii::{FONT_6X10, FONT_9X18},
-///         MonoTextStyleBuilder,
-///     },
-///     pixelcolor::Rgb565,
-///     prelude::*,
-///     primitives::{Circle, Line, PrimitiveStyle, Rectangle, Triangle},
-///     text::{Baseline, Text},
-/// };
-/// use ssd1331::{DisplayRotation::Rotate0, Ssd1331};
-/// # use ssd1331::test_helpers::{Pin, Spi};
-///
-/// // Set up SPI interface and digital pin. These are stub implementations used in examples.
-/// let spi = Spi;
-/// let dc = Pin;
-///
-/// let mut display = Ssd1331::new(spi, dc, Rotate0);
-/// let raw = ImageRawLE::new(include_bytes!("../examples/ferris.raw"), 86);
-///
-/// let image: Image<ImageRawLE<Rgb565>> = Image::new(&raw, Point::zero());
-///
-/// // Initialise and clear the display
-/// display.init().unwrap();
-/// display.flush().unwrap();
-///
-/// Triangle::new(
-///     Point::new(8, 16 + 16),
-///     Point::new(8 + 16, 16 + 16),
-///     Point::new(8 + 8, 16),
-/// )
-/// .into_styled(PrimitiveStyle::with_stroke(Rgb565::RED, 1))
-/// .draw(&mut display)
-/// .unwrap();
-///
-/// Rectangle::with_corners(Point::new(36, 16), Point::new(36 + 16, 16 + 16))
-///     .into_styled(PrimitiveStyle::with_stroke(Rgb565::GREEN, 1))
-///     .draw(&mut display)
-///     .unwrap();
-///
-/// Circle::new(Point::new(64, 16), 16)
-///     .into_styled(PrimitiveStyle::with_stroke(Rgb565::BLUE, 1))
-///     .draw(&mut display)
-///     .unwrap();
-///
-/// image.draw(&mut display);
-///
-/// // Red with a small amount of green creates a deep orange colour
-/// let rust_style = MonoTextStyleBuilder::new()
-///     .font(&FONT_9X18)
-///     .text_color(Rgb565::RED)
-///     .build();
-///
-/// Text::with_baseline("Hello Rust!", Point::new(0, 0), rust_style, Baseline::Top)
-///     .draw(&mut display)
-///     .unwrap();
-///
-/// // Render graphics objects to the screen
-/// display.flush().unwrap();
-/// ```
-///
-/// [`embedded-graphics`]: https://crates.io/crates/embedded-graphics
+/// The display is buffered: drawing operations (via `set_pixel` or the
+/// `embedded-graphics` `DrawTarget` impl) write into an in-RAM framebuffer,
+/// and [`Ssd1331::flush`] ships the whole buffer to the panel over SPI.
 pub struct Ssd1331<SPI, DC> {
     /// Pixel buffer
     ///
@@ -99,10 +33,10 @@ pub struct Ssd1331<SPI, DC> {
     dc: DC,
 }
 
-impl<SPI, DC, CommE, PinE> Ssd1331<SPI, DC>
+impl<SPI, DC> Ssd1331<SPI, DC>
 where
-    SPI: hal::blocking::spi::Write<u8, Error = CommE>,
-    DC: OutputPin<Error = PinE>,
+    SPI: SpiBus<u8>,
+    DC: OutputPin,
 {
     /// Create new display instance
     ///
@@ -110,25 +44,6 @@ where
     ///
     /// The driver allocates a buffer of 96px * 64px * 16bits = 12,288 bytes. This may be too large
     /// for some target hardware.
-    ///
-    /// # Examples
-    ///
-    /// ## Create a display instance with no rotation
-    ///
-    /// ```rust
-    /// # use ssd1331::test_helpers::{Pin, Spi};
-    /// use ssd1331::{DisplayRotation::Rotate0, Ssd1331};
-    ///
-    /// // Set up SPI interface and digital pin. These are stub implementations used in examples.
-    /// let spi = Spi;
-    /// let dc = Pin;
-    ///
-    /// let mut display = Ssd1331::new(spi, dc, Rotate0);
-    ///
-    /// // Initialise and clear the display
-    /// display.init().unwrap();
-    /// display.flush().unwrap();
-    /// ```
     pub fn new(spi: SPI, dc: DC, display_rotation: DisplayRotation) -> Self {
         Self {
             spi,
@@ -158,10 +73,10 @@ where
         &mut self,
         rst: &mut RST,
         delay: &mut DELAY,
-    ) -> Result<(), Error<CommE, PinE>>
+    ) -> Result<(), Error<SPI::Error, DC::Error>>
     where
-        RST: OutputPin<Error = PinE>,
-        DELAY: DelayMs<u8>,
+        RST: OutputPin<Error = DC::Error>,
+        DELAY: DelayNs,
     {
         rst.set_high().map_err(Error::Pin)?;
         delay.delay_ms(1);
@@ -175,7 +90,7 @@ where
     /// Send the full framebuffer to the display
     ///
     /// This resets the draw area the full size of the display
-    pub fn flush(&mut self) -> Result<(), Error<CommE, PinE>> {
+    pub fn flush(&mut self) -> Result<(), Error<SPI::Error, DC::Error>> {
         // Ensure the display buffer is at the origin of the display before we send the full frame
         // to prevent accidental offsets
         self.set_draw_area((0, 0), (DISPLAY_WIDTH - 1, DISPLAY_HEIGHT - 1))?;
@@ -193,7 +108,7 @@ where
         &mut self,
         start: (u8, u8),
         end: (u8, u8),
-    ) -> Result<(), Error<CommE, PinE>> {
+    ) -> Result<(), Error<SPI::Error, DC::Error>> {
         Command::ColumnAddress(start.0, end.0).send(&mut self.spi, &mut self.dc)?;
         Command::RowAddress(start.1.into(), (end.1).into()).send(&mut self.spi, &mut self.dc)?;
         Ok(())
@@ -230,7 +145,7 @@ where
     }
 
     /// Initialise display, setting sensible defaults and rotation
-    pub fn init(&mut self) -> Result<(), Error<CommE, PinE>> {
+    pub fn init(&mut self) -> Result<(), Error<SPI::Error, DC::Error>> {
         let display_rotation = self.display_rotation;
 
         Command::DisplayOn(false).send(&mut self.spi, &mut self.dc)?;
@@ -253,38 +168,6 @@ where
     }
 
     /// Get display dimensions, taking into account the current rotation of the display
-    ///
-    /// # Examples
-    ///
-    /// ## No rotation
-    ///
-    /// ```rust
-    /// # use ssd1331::test_helpers::{Spi, Pin};
-    /// use ssd1331::{DisplayRotation, Ssd1331};
-    ///
-    /// // Set up SPI interface and digital pin. These are stub implementations used in examples.
-    /// let spi = Spi;
-    /// let dc = Pin;
-    ///
-    /// let display = Ssd1331::new(spi, dc, DisplayRotation::Rotate0);
-    ///
-    /// assert_eq!(display.dimensions(), (96, 64));
-    /// ```
-    ///
-    /// ## 90 degree rotation rotation
-    ///
-    /// ```rust
-    /// # use ssd1331::test_helpers::{Spi, Pin};
-    /// use ssd1331::{DisplayRotation, Ssd1331};
-    ///
-    /// // Set up SPI interface and digital pin. These are stub implementations used in examples.
-    /// let spi = Spi;
-    /// let dc = Pin;
-    ///
-    /// let display = Ssd1331::new(spi, dc, DisplayRotation::Rotate90);
-    ///
-    /// assert_eq!(display.dimensions(), (64, 96));
-    /// ```
     pub fn dimensions(&self) -> (u8, u8) {
         match self.display_rotation {
             DisplayRotation::Rotate0 | DisplayRotation::Rotate180 => {
@@ -297,7 +180,10 @@ where
     }
 
     /// Set the display rotation
-    pub fn set_rotation(&mut self, rot: DisplayRotation) -> Result<(), Error<CommE, PinE>> {
+    pub fn set_rotation(
+        &mut self,
+        rot: DisplayRotation,
+    ) -> Result<(), Error<SPI::Error, DC::Error>> {
         self.display_rotation = rot;
 
         match rot {
@@ -348,12 +234,12 @@ where
     }
 
     /// Turn the display on (eg exiting sleep mode)
-    pub fn turn_on(&mut self) -> Result<(), Error<CommE, PinE>> {
+    pub fn turn_on(&mut self) -> Result<(), Error<SPI::Error, DC::Error>> {
         Command::DisplayOn(true).send(&mut self.spi, &mut self.dc)
     }
 
     /// Turn the display off (enter sleep mode)
-    pub fn turn_off(&mut self) -> Result<(), Error<CommE, PinE>> {
+    pub fn turn_off(&mut self) -> Result<(), Error<SPI::Error, DC::Error>> {
         Command::DisplayOn(false).send(&mut self.spi, &mut self.dc)
     }
 }
@@ -373,7 +259,7 @@ use embedded_graphics_core::{
 #[cfg(feature = "graphics")]
 impl<SPI, DC> DrawTarget for Ssd1331<SPI, DC>
 where
-    SPI: hal::blocking::spi::Write<u8>,
+    SPI: SpiBus<u8>,
     DC: OutputPin,
 {
     type Color = Rgb565;
@@ -399,7 +285,7 @@ where
 #[cfg(feature = "graphics")]
 impl<SPI, DC> OriginDimensions for Ssd1331<SPI, DC>
 where
-    SPI: hal::blocking::spi::Write<u8>,
+    SPI: SpiBus<u8>,
     DC: OutputPin,
 {
     fn size(&self) -> Size {
