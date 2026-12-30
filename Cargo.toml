@@ -1,24 +1,25 @@
 [package]
-authors = ["James Waples <james@wapl.es>"]
-categories = ["embedded", "no-std"]
-description = "SPI driver for the SSD1331 OLED display controller (embedded-hal 1.0 fork)"
-documentation = "https://docs.rs/ssd1331"
-keywords = ["no-std", "ssd1331", "oled", "embedded", "embedded-hal-driver"]
-license = "MIT OR Apache-2.0"
+edition = "2024"
+rust-version = "1.88"
 name = "ssd1331"
-readme = "README.md"
+authors = ["James Waples <james@wapl.es>", "Jose Narvaez"]
+version = "0.5.0"
+description = "A Rust driver for the Solomon Systech SSD1331 OLED display controller"
+license = "MIT OR Apache-2.0"
+keywords = ["embedded", "driver", "display", "ssd1331", "no_std"]
+categories = ["embedded", "graphics"]
 repository = "https://github.com/goyox86/ssd1331"
-version = "0.4.0"
-edition = "2021"
-
-# Local fork of the crates.io `ssd1331` 0.3.0 driver, modernised to
-# embedded-hal 1.0 + embedded-graphics-core 0.4 so it interoperates with the
-# esp-hal ~1.0 / embedded-graphics 0.8 stack used by liquen-examples-esp-ssd1331.
-
-[dependencies]
-embedded-hal = "1.0"
-embedded-graphics-core = { version = "0.4", optional = true }
+readme = "README.md"
+exclude = ["Cargo.lock", ".gitignore", "/.github", "/RELEASING.md", "/doc"]
 
 [features]
-default = ["graphics"]
-graphics = ["embedded-graphics-core"]
+default = ["embedded-graphics"]
+embedded-graphics = ["dep:embedded-graphics-core", "dep:embedded-graphics-readback"]
+
+[dependencies]
+embedded-hal = "1.0.0"
+embedded-graphics-core = { version = "0.4.1", optional = true }
+embedded-graphics-readback = { version = "0.1", optional = true }
+
+[dev-dependencies]
+embedded-graphics = "0.8.2"

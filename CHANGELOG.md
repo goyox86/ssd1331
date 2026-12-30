@@ -1,12 +1,54 @@
 # Changelog
 
-[`ssd1331`](https://crates.io/crates/ssd1331) is a Rust driver for the SSD1331 OLED display
-driver/module. It implements the `embedded-hal` traits to allow easy integration with embedded Rust
-projects using an SPI interface.
+All notable changes to the `ssd1331` crate are documented here. The
+format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and the project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-<!-- next-header -->
+While the crate is pre-`1.0`, breaking changes bump the **minor**
+version (`0.y`), per SemVer's `0.x` rule.
 
-## [Unreleased] - ReleaseDate
+## [Unreleased]
+
+Version 0.5.0: a new driver, with a different API. A **minor** (breaking) bump.
+Versions up to 0.3 are
+[James Waples' driver](https://github.com/rust-embedded-community/ssd1331).
+
+To move from 0.4:
+
+- Implement `ControllerInterface` for your SPI bus and D/C pin, and
+  `ResetInterface` for the reset line. The README has an example for SPI.
+- Replace `Ssd1331::new`, `reset` and `init` with `Ssd1331::builder` and `build`.
+- Pass your panel's contrast, voltages and timings with `with_init_commands`.
+  0.4 always sent its own.
+- Replace `DisplayRotation` with the bits in `commands::remap`. For 90° and 270°,
+  use `DisplaySize::new(64, 96)`.
+- Replace the `graphics` feature with `embedded-graphics`.
+- The crate now needs `alloc`.
+
+### Added
+
+- **Core driver** — `ControllerInterface` and `ResetInterface` traits,
+  builder pattern, `set_window`, `send_pixels`, `set_remap`, `set_contrast`,
+  `set_master_current`.
+- **SSD1331 command set** from the datasheet (Rev 1.2, Solomon Systech,
+  November 2007), including the graphic acceleration commands.
+- **`embedded-graphics` feature** (on by default), with:
+  - Three modes with a `DrawTarget`: unbuffered, single-buffered and
+    double-buffered. The single-buffered `flush()` sends only the
+    rectangle that changed.
+  - `ReadbackTarget` for the two buffered modes, through
+    `embedded-graphics-readback`.
+  - `Ssd1331Color`, a color trait with an implementation for `Rgb565`.
+- **`Framebuffer`** — static or heap allocated.
+- **`DriverResult<T, IFACE, RST>`** — type alias for cleaner function
+  signatures.
+
+### Fixed
+
+- The init sequence sends `SET_MASTER_CONFIGURATION`, which the controller needs
+  after every reset.
+- The pre-charge periods have their own command, `SET_PHASE_PERIODS` (`0xB1`).
+  0.4 sent them with `0x3E`, which the controller does not have.
 
 ## [0.3.0] - 2021-07-11
 
