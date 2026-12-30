@@ -1,174 +1,130 @@
-# SSD1331 driver
+# ssd1331
 
-> **Fork:** this is the `ssd1331` 0.3.0 driver ported to embedded-hal 1.0
-> and embedded-graphics-core 0.4 (`SpiBus`, `OutputPin`, `DelayNs`), so it
-> works with esp-hal 1.0 and embedded-graphics 0.8. It isn't on crates.io;
-> depend on it by git. The original STM32 examples, written against
-> embedded-hal 0.2, are removed.
+A `no_std` driver for the Solomon Systech SSD1331 OLED display controller (up to
+96x64, 65K colors).
 
-[![Crates.io](https://img.shields.io/crates/v/ssd1331.svg)](https://crates.io/crates/ssd1331)
-[![Docs.rs](https://docs.rs/ssd1331/badge.svg)](https://docs.rs/ssd1331)
+## Features
 
-![SSD1331 display showing Ferris](readme_banner.jpg?raw=true)
+- Works over any bus, through `ControllerInterface`, and any reset line, through
+  `ResetInterface`.
+- `embedded-graphics` `DrawTarget`, with or without a framebuffer.
+- Sends only the rectangle that changed.
+- Framebuffer read-back through `ReadbackTarget`.
+- Landscape and portrait, with `with_remap()`.
+- Your panel's own init sequence, with `with_init_commands()`.
+- Constants for the datasheet's commands, in `commands`.
 
-SPI (4 wire) driver for the SSD1331 OLED display.
+It needs `alloc`.
 
-<!-- See the [announcement blog post](https://wapl.es/electronics/rust/2018/04/30/ssd1331-driver.html) for more information. -->
+## Usage
 
-The display is configured by this driver to use a 16 bit, R5 G6 B5 pixel definition.
-You can convert images into the correct BMP format with the following commands:
-
-```bash
-convert my_image.png \
-    -flip \
-    -type truecolor \
-    -define bmp:subtype=RGB565 \
-    -depth 16 \
-    -strip \
-    my_image.bmp
+```toml
+[dependencies]
+ssd1331 = { git = "https://github.com/goyox86/ssd1331" }
 ```
 
-You can also export images directly from The GIMP by saving as `.bmp` and choosing the following option:
+```rust,ignore
+use embedded_graphics::pixelcolor::Rgb565;
+use embedded_graphics::prelude::*;
+use embedded_graphics::primitives::{Circle, PrimitiveStyle};
+use ssd1331::{ColorMode, DisplaySize, Framebuffer, Ssd1331, framebuffer_size};
 
-![The GIMP RGB565 export option.](readme_gimp_export.png?raw=true)
+const SIZE: DisplaySize = DisplaySize::NATIVE;
+const FB_SIZE: usize = framebuffer_size(SIZE, ColorMode::Rgb565);
 
-## [Documentation](https://docs.rs/ssd1331)
+let mut display = Ssd1331::builder(interface, reset, SIZE)
+    .with_init_commands(PANEL_INIT)
+    .buffered::<Rgb565>(Framebuffer::heap::<FB_SIZE>())
+    .build(ColorMode::Rgb565, &mut delay)?;
 
-## [Examples](examples)
+Circle::new(Point::new(32, 16), 32)
+    .into_styled(PrimitiveStyle::with_fill(Rgb565::RED))
+    .draw(&mut display)
+    .unwrap(); // cannot fail
 
-This crate uses [`probe-run`](https://crates.io/crates/probe-run) to run the examples. Once set up, it should be as simple as `cargo run --example <example name> --release`. `--release` will be required for some examples to reduce FLASH usage.
+display.flush()?;
+```
 
-Load a BMP image of the Rust logo and display it in the center of the display. From
-[`examples/bmp.rs`](examples/bmp.rs):
+`PANEL_INIT` is a list of `(command, parameters, delay_ms)`. It replaces the
+default sequence, so it must also send `SET_MASTER_CONFIGURATION` and turn the
+display on.
 
-```rust
-#![no_std]
-#![no_main]
+### Orientation
 
-use cortex_m_rt::{entry, exception, ExceptionFrame};
-use embedded_graphics::{geometry::Point, image::Image, pixelcolor::Rgb565, prelude::*};
-use panic_semihosting as _;
-use ssd1331::{DisplayRotation, Ssd1331};
-use stm32f1xx_hal::{
-    delay::Delay,
-    prelude::*,
-    spi::{Mode, Phase, Polarity, Spi},
-    stm32,
-};
-use tinybmp::Bmp;
+`with_remap()` takes the bits in `commands::remap`. These are for panels whose COM
+lines are split into odd and even, the default:
 
-#[entry]
-fn main() -> ! {
-    let cp = cortex_m::Peripherals::take().unwrap();
-    let dp = stm32::Peripherals::take().unwrap();
-    let mut flash = dp.FLASH.constrain();
-    let mut rcc = dp.RCC.constrain();
-    let clocks = rcc.cfgr.freeze(&mut flash.acr);
-    let mut afio = dp.AFIO.constrain(&mut rcc.apb2);
-    let mut gpioa = dp.GPIOA.split(&mut rcc.apb2);
-    let mut gpiob = dp.GPIOB.split(&mut rcc.apb2);
+| Rotation | Bits                                           | `DisplaySize` |
+| -------- | ---------------------------------------------- | ------------- |
+| 0°       | `SPLIT_COM`                                    | 96x64         |
+| 90°      | `SPLIT_COM \| VERTICAL \| REVERSE_COLUMNS`     | 64x96         |
+| 180°     | `SPLIT_COM \| REVERSE_COLUMNS \| REVERSE_ROWS` | 96x64         |
+| 270°     | `SPLIT_COM \| VERTICAL \| REVERSE_ROWS`        | 64x96         |
 
-    // SPI1
-    let sck = gpioa.pa5.into_alternate_push_pull(&mut gpioa.crl);
-    let miso = gpioa.pa6;
-    let mosi = gpioa.pa7.into_alternate_push_pull(&mut gpioa.crl);
-    let mut delay = Delay::new(cp.SYST, clocks);
-    let mut rst = gpiob.pb0.into_push_pull_output(&mut gpiob.crl);
-    let dc = gpiob.pb1.into_push_pull_output(&mut gpiob.crl);
+Add `BGR` if red and blue are swapped.
 
-    let spi = Spi::spi1(
-        dp.SPI1,
-        (sck, miso, mosi),
-        &mut afio.mapr,
-        Mode {
-            polarity: Polarity::IdleLow,
-            phase: Phase::CaptureOnFirstTransition,
-        },
-        8.mhz(),
-        clocks,
-        &mut rcc.apb2,
-    );
+### Modes
 
-    let mut disp = Ssd1331::new(spi, dc, DisplayRotation::Rotate0);
+| Builder call         | Framebuffers | To show a frame                        |
+| -------------------- | ------------ | -------------------------------------- |
+| `.buffered()`        | 1            | `flush()`, sends what changed          |
+| `.double_buffered()` | 2            | `swap_buffers()`, then `flush_front()` |
+| `.unbuffered()`      | none         | nothing, each draw goes to the panel   |
+| none                 | none         | `set_window()`, then `send_pixels()`   |
 
-    disp.reset(&mut rst, &mut delay).unwrap();
-    disp.init().unwrap();
-    disp.flush().unwrap();
+The last one is not a `DrawTarget`, and the only one without the default
+`embedded-graphics` feature.
 
-    let (w, h) = disp.dimensions();
+In the buffered mode, call `mark_dirty()` after writing to `framebuffer_mut()`,
+or `full_flush()` to send everything.
 
-    let bmp =
-        Bmp::from_slice(include_bytes!("./rust-pride.bmp")).expect("Failed to load BMP image");
+### Implementing `ControllerInterface` for SPI
 
-    let im: Image<Bmp<Rgb565>> = Image::new(&bmp, Point::zero());
+```rust,ignore
+use embedded_hal::{digital::OutputPin, spi::{Operation, SpiDevice}};
+use ssd1331::ControllerInterface;
 
-    // Position image in the center of the display
-    let moved = im.translate(Point::new(
-        (w as u32 - bmp.size().width) as i32 / 2,
-        (h as u32 - bmp.size().height) as i32 / 2,
-    ));
-
-    moved.draw(&mut disp).unwrap();
-
-    disp.flush().unwrap();
-
-    loop {}
+struct SpiInterface<SPI, DC> {
+    spi: SPI,
+    dc: DC, // low for commands and their parameters, high for pixels
 }
 
-#[exception]
-fn HardFault(ef: &ExceptionFrame) -> ! {
-    panic!("{:#?}", ef);
+impl<SPI: SpiDevice, DC: OutputPin> ControllerInterface for SpiInterface<SPI, DC> {
+    type Error = SPI::Error;
+
+    fn send_command(&mut self, cmd: u8) -> Result<(), Self::Error> {
+        self.send_command_with_data(cmd, &[])
+    }
+
+    fn send_command_with_data(&mut self, cmd: u8, data: &[u8]) -> Result<(), Self::Error> {
+        let _ = self.dc.set_low();
+        self.spi
+            .transaction(&mut [Operation::Write(&[cmd]), Operation::Write(data)])
+    }
+
+    fn send_pixels(&mut self, pixels: &[u8]) -> Result<(), Self::Error> {
+        let _ = self.dc.set_high();
+        self.spi.write(pixels)
+    }
 }
 ```
 
-![Rust rainbow demo image.](readme_pride.jpg?raw=true)
+With an `SpiBus` instead, call `flush()` before changing `dc`.
 
-## Migrating from 0.1 to 0.2
+The SPI clock can be up to 6.6 MHz. `ResetInterface::reset()` must hold the line
+low for at least 3 µs.
 
-The full changelog can be found [here](CHANGELOG.md). A tl;dr version is shown below.
+## Datasheet
 
-Version 0.1.x
+[SSD1331 Rev 1.2](doc/ssd1331.pdf)
 
-```rust
-use ssd1331::{prelude::*, Builder};
+## Acknowledgements
 
-let mut disp: GraphicsMode<_> = Builder::new().connect_spi(spi, dc).into();
+Based on the design of
+[sh8601-rs](https://github.com/theembeddedrustacean/sh8601-rs).
 
-disp.reset(&mut rst, &mut delay);
-disp.init().unwrap();
-disp.flush().unwrap();
-
-disp.get_dimensions();
-disp.get_rotation();
-```
-
-Version 0.2.x
-
-```rust
-use ssd1331::{Ssd1331, DisplayRotation};
-
-let mut disp = Ssd1331::new(spi, dc, DisplayRotation::Rotate0);
-
-disp.reset(&mut rst, &mut delay).unwrap();
-disp.init().unwrap();
-disp.flush().unwrap();
-
-disp.dimensions();
-disp.rotation();
-```
+This is a fork of [James Waples' driver](https://github.com/rust-embedded-community/ssd1331).
 
 ## License
 
-Licensed under either of
-
-- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE) or
-  http://www.apache.org/licenses/LICENSE-2.0)
-- MIT license ([LICENSE-MIT](LICENSE-MIT) or http://opensource.org/licenses/MIT)
-
-at your option.
-
-### Contribution
-
-Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in the
-work by you, as defined in the Apache-2.0 license, shall be dual licensed as above, without any
-additional terms or conditions.
+[MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
