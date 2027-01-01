@@ -161,6 +161,24 @@ pub trait ControllerInterface {
     fn send_pixels(&mut self, pixels: &[u8]) -> Result<(), Self::Error>;
 }
 
+/// A [`ControllerInterface`] that can also send without blocking, such as over DMA.
+///
+/// The methods do what their blocking counterparts do. Like there, D/C# may only
+/// change once the bus has sent everything before, also after a future was
+/// dropped early.
+pub trait AsyncControllerInterface: ControllerInterface {
+    /// Send a command byte followed by its parameters, all with D/C# low.
+    fn send_command_with_data_async(
+        &mut self,
+        cmd: u8,
+        data: &[u8],
+    ) -> impl Future<Output = Result<(), Self::Error>>;
+
+    /// Send pixel data to the display RAM, with D/C# high.
+    fn send_pixels_async(&mut self, pixels: &[u8])
+    -> impl Future<Output = Result<(), Self::Error>>;
+}
+
 /// Hardware reset control for the SSD1331.
 pub trait ResetInterface {
     /// What a failed reset returns.
@@ -421,6 +439,20 @@ where
         x_end: u16,
         y_end: u16,
     ) -> DriverResult<(), IFACE, RST> {
+        for (cmd, range) in self.window_commands(x_start, y_start, x_end, y_end)? {
+            self.send_command_with_data(cmd, &range)?;
+        }
+        Ok(())
+    }
+
+    /// The commands that set a window, with their parameters.
+    pub(crate) fn window_commands(
+        &self,
+        x_start: u16,
+        y_start: u16,
+        x_end: u16,
+        y_end: u16,
+    ) -> DriverResult<[(u8, [u8; 2]); 2], IFACE, RST> {
         if x_start > x_end
             || y_start > y_end
             || x_end >= self.config.width
@@ -438,8 +470,10 @@ where
         } else {
             (x, y)
         };
-        self.send_command_with_data(commands::SET_COLUMN_ADDRESS, &columns)?;
-        self.send_command_with_data(commands::SET_ROW_ADDRESS, &rows)
+        Ok([
+            (commands::SET_COLUMN_ADDRESS, columns),
+            (commands::SET_ROW_ADDRESS, rows),
+        ])
     }
 
     /// Convenience: set window to full display and send pixels.

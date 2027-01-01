@@ -39,6 +39,8 @@ To move from 0.4:
   - `ReadbackTarget` for the two buffered modes, through
     `embedded-graphics-readback`.
   - `Ssd1331Color`, a color trait with an implementation for `Rgb565`.
+- **`flush_async`** in the single-buffered mode, over an
+  `AsyncControllerInterface`.
 - **`Framebuffer`** — static or heap allocated.
 - **`DriverResult<T, IFACE, RST>`** — type alias for cleaner function
   signatures.
