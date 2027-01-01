@@ -9,6 +9,7 @@ A `no_std` driver for the Solomon Systech SSD1331 OLED display controller (up to
   `ResetInterface`.
 - `embedded-graphics` `DrawTarget`, with or without a framebuffer.
 - Sends only the rectangle that changed.
+- Blocking or async flushes, with `flush()` or `flush_async()`.
 - Framebuffer read-back through `ReadbackTarget`.
 - Landscape and portrait, with `with_remap()`.
 - Your panel's own init sequence, with `with_init_commands()`.
@@ -110,6 +111,8 @@ impl<SPI: SpiDevice, DC: OutputPin> ControllerInterface for SpiInterface<SPI, DC
 ```
 
 With an `SpiBus` instead, call `flush()` before changing `dc`.
+
+For `flush_async()`, also implement `AsyncControllerInterface`.
 
 The SPI clock can be up to 6.6 MHz. `ResetInterface::reset()` must hold the line
 low for at least 3 µs.
